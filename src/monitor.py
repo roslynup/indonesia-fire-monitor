@@ -307,6 +307,19 @@ def province_table(df: pd.DataFrame) -> pd.DataFrame:
               .sort_values(["hotspots", "high", "max_frp"], ascending=False).reset_index(drop=True))
 
 
+REPEAT_DEG = 0.01  # ~1 km spots for "repeat detection"
+
+
+def repeat_flags(df: pd.DataFrame) -> pd.Series:
+    """True where the same ~1 km spot (lat/lon rounded to 0.01°) was detected on 2+ different WIB days."""
+    if df.empty:
+        return pd.Series(dtype=bool)
+    spot = (df["latitude"] / REPEAT_DEG).round().astype(int).astype(str) + ":" + \
+           (df["longitude"] / REPEAT_DEG).round().astype(int).astype(str)
+    n_days = pd.Series(wib_dates(df).values, index=df.index).groupby(spot).transform("nunique")
+    return n_days >= 2
+
+
 def daily_summary(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame(columns=["date_wib", "total", "high", "nominal", "low"])
@@ -600,6 +613,14 @@ h2{font-size:clamp(22px,2.6vw,28px);font-weight:800;letter-spacing:-.01em;margin
 .bline{width:22px;border-top:2px solid #e8ecf3;opacity:.6}
 .bsel{width:22px;border-top:3px solid #ffffff}
 .map-box{position:relative}
+.pt-tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 12px}
+button.btn{font:inherit;font-size:13px;font-weight:600;color:var(--text);background:none;cursor:pointer}
+#pt th button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-transform:inherit;letter-spacing:inherit}
+#pt th button::after{content:" ↕";opacity:.4}
+#pt th button.asc::after{content:" ↑";opacity:1}#pt th button.desc::after{content:" ↓";opacity:1}
+.badge{display:inline-block;padding:1px 8px;border:1px solid #33425e;border-radius:999px;font-size:12px;color:var(--muted);white-space:nowrap}
+.badge.rep{border-color:#9aa4b2;color:var(--text)}
+#pt td{white-space:nowrap}
 #map{width:100%;height:70vh;min-height:380px;border:1px solid var(--line);border-radius:16px;background:#05080f}
 .leaflet-container{font-family:'Figtree',system-ui,sans-serif}
 .map-hint{position:absolute;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;pointer-events:none;
@@ -690,13 +711,54 @@ const dots = L.markerClusterGroup({
   iconCreateFunction: c => { const n = c.getChildCount(), s = n < 10 ? 26 : n < 100 ? 32 : n < 1000 ? 40 : 48;
     return L.divIcon({html: n.toLocaleString('en'), className: 'cl', iconSize: [s, s]}); }});
 const R = L.canvas({padding: .5});
-function makeDot(p) {  // p = [lat, lon, conf, frp, time, iso]
+const badges = p => '<span class="badge">' + (p[6] === 'N' ? 'Night' : 'Day') + '</span>' +
+  (p[7] ? ' <span class="badge rep">Repeat detection</span>' : '');
+const regName = p => p[8] >= 0 ? D.regencies[p[8]] : '';
+function makeDot(p) {  // p = [lat, lon, conf, frp, time, iso, D/N, repeat, regency]
   return L.circleMarker([p[0], p[1]], {renderer: R, radius: 3, color: COLORS[p[2]], fillColor: COLORS[p[2]],
     fillOpacity: .9, weight: .5})
-   .bindPopup(() => '<b>Hotspot</b> · ' + D.names[p[5]] + '<br>Location: ' + p[0].toFixed(4) + ', ' + p[1].toFixed(4) +
+   .bindPopup(() => '<b>Hotspot</b> · ' + (regName(p) ? regName(p) + ', ' : '') + D.names[p[5]] +
+     '<br>Location: ' + p[0].toFixed(5) + ', ' + p[1].toFixed(5) +
      '<br>Detected: ' + p[4] + ' WIB (UTC+7)<br>Confidence: ' + CONF[p[2]] + '<br>Fire intensity (MW): ' + p[3] +
+     '<br>Context: ' + badges(p) + (p[7] ? '<br><small>Repeated detections often indicate persistent fires, typical of peat fires.</small>' : '') +
      '<br><a href="https://www.google.com/maps/search/?api=1&query=' + p[0] + ',' + p[1] + '" target="_blank" rel="noopener">Open in Google Maps</a>');
 }
+// Province hotspot table: only the selected province's rows are rendered; the CSV is built in the browser.
+let ptRows = [], ptKey = null, sortK = 't', sortDir = -1;
+const SORT = {lat: p => p[0], lon: p => p[1], t: p => p[4], reg: p => regName(p), conf: p => -p[2], frp: p => p[3]};
+function renderPT() {
+  const f = SORT[sortK];
+  ptRows.sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+  document.querySelectorAll('#pt th button').forEach(b => b.className = b.dataset.k === sortK ? (sortDir > 0 ? 'asc' : 'desc') : '');
+  document.querySelector('#pt tbody').innerHTML = ptRows.map(p =>
+    '<tr><td class="n">' + p[0].toFixed(5) + '</td><td class="n">' + p[1].toFixed(5) + '</td><td class="n">' + p[4] +
+    '</td><td>' + (regName(p) || '–') + '</td><td>' + CONF[p[2]] + '</td><td class="n">' + p[3].toFixed(1) + '</td><td>' + badges(p) +
+    '</td><td><a class="btn" href="https://www.google.com/maps/search/?api=1&query=' + p[0] + ',' + p[1] +
+    '" target="_blank" rel="noopener">Google Maps ↗</a></td></tr>').join('');
+}
+function showPT(key) {
+  const sec = $('pt-sec');
+  if (!byIso[key]) { sec.hidden = true; ptKey = null; return; }
+  ptKey = key; ptRows = D.points.filter(p => p[5] === key);
+  $('pt-title').textContent = 'Hotspots in ' + D.names[key];
+  $('pt-count').textContent = ptRows.length.toLocaleString('en') + (ptRows.length === 1 ? ' hotspot' : ' hotspots') + ', last ' + D.days + ' days';
+  $('pt-csv').disabled = !ptRows.length;
+  sec.hidden = false; renderPT();
+}
+document.querySelector('#pt thead').addEventListener('click', e => {
+  const b = e.target.closest('button[data-k]'); if (!b) return;
+  if (sortK === b.dataset.k) sortDir = -sortDir; else { sortK = b.dataset.k; sortDir = sortK === 'reg' ? 1 : -1; }
+  renderPT();
+});
+$('pt-csv').addEventListener('click', () => {
+  const q = v => /[",\\n]/.test(v) ? '"' + String(v).replace(/"/g, '""') + '"' : v;
+  const lines = [['latitude', 'longitude', 'detected_wib', 'regency', 'province', 'confidence', 'intensity_mw', 'day_night', 'repeat_detection'].join(',')]
+    .concat(ptRows.map(p => [p[0].toFixed(5), p[1].toFixed(5), p[4], q(regName(p)), q(D.names[p[5]]), CONF[p[2]], p[3],
+      p[6] === 'N' ? 'night' : 'day', p[7] ? 'yes' : 'no'].join(',')));
+  const url = URL.createObjectURL(new Blob([lines.join('\\n') + '\\n'], {type: 'text/csv'}));
+  const a = Object.assign(document.createElement('a'), {href: url, download: 'hotspots_' + D.names[ptKey].replace(/\\W+/g, '_') + '_' + D.as_of + '.csv'});
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 dots.addLayers(D.points.map(makeDot));
 // "Hotspots" overlay: the clusters for Indonesia / island views, the selected province's own dots otherwise.
 const hotspots = L.layerGroup([dots]).addTo(map);
@@ -726,6 +788,7 @@ function show(key, fly) {
   if (selected) selected.setStyle({color: '#e8ecf3', weight: 1, opacity: .55});
   selected = byIso[key] || null;
   showDots(key);
+  showPT(key);
   if (selected) { selected.setStyle({color: '#ffffff', weight: 3, opacity: 1}); selected.bringToFront(); }
   const b = r.bbox;
   if (fly) map.flyToBounds([[b[0], b[1]], [b[2], b[3]]], {padding: [20, 20], duration: .8});
@@ -771,18 +834,27 @@ def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_o
                          "island": ft["properties"]["island"]} for ft in provinces["features"]),
                        key=lambda p: (ISLANDS.index(p["island"]), p["name"]))
     names = {p["iso"]: p["name"] for p in prov_list}
-    wib_times = cur["detected_at"].dt.tz_convert(WIB).dt.strftime("%d %b %Y, %H:%M") if not cur.empty else []
-    points = [[round(float(r.latitude), 4), round(float(r.longitude), 4), CONF_CODE[r.confidence_label],
-               round(float(r.frp), 1), t, r.iso]
-              for r, t in zip(cur.itertuples(), wib_times)]
+    if not cur.empty:
+        cur = cur.assign(repeat_detection=repeat_flags(cur).values,
+                         detected_wib=cur["detected_at"].dt.tz_convert(WIB).dt.strftime("%Y-%m-%d %H:%M"))
+        if "regency" not in cur:
+            cur["regency"] = ""
+    regencies = sorted({str(x) for x in cur.get("regency", []) if isinstance(x, str) and x})
+    reg_idx = {n: i for i, n in enumerate(regencies)}
+    # Point = [lat, lon, confidence code, intensity MW, time WIB, province ISO, D/N, repeat 0/1, regency index or -1]
+    points = [[round(float(r.latitude), 5), round(float(r.longitude), 5), CONF_CODE[r.confidence_label],
+               round(float(r.frp), 1), r.detected_wib, r.iso, "N" if str(r.daynight).upper() == "N" else "D",
+               int(r.repeat_detection), reg_idx.get(r.regency, -1) if isinstance(r.regency, str) else -1]
+              for r in cur.itertuples()] if not cur.empty else []
     gibs_date = str(cur["acq_date"].max()) if not cur.empty else as_of.isoformat()
-    data = {"regions": regions, "provinces": prov_list, "names": names, "points": points,
-            "gibs_date": gibs_date, "outlines": outlines_for_page(provinces)}
+    data = {"regions": regions, "provinces": prov_list, "names": names, "points": points, "regencies": regencies,
+            "gibs_date": gibs_date, "days": days, "as_of": as_of.isoformat(), "outlines": outlines_for_page(provinces)}
     data_json = json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
 
     DOCS_DIR.mkdir(exist_ok=True)
     (DOCS_DIR / ".nojekyll").write_text("", encoding="utf-8")
-    cols = ["latitude", "longitude", "detected_at", "confidence_label", "frp", "daynight", "source", "province", "iso", "island"]
+    cols = ["latitude", "longitude", "detected_at", "detected_wib", "confidence_label", "frp", "daynight",
+            "repeat_detection", "source", "regency", "province", "iso", "island"]
     cur.reindex(columns=cols).to_csv(DOCS_DIR / "hotspots_latest.csv", index=False)
     province_table(cur).to_csv(DOCS_DIR / "province_summary.csv", index=False)
     daily_summary(cur).to_csv(DOCS_DIR / "daily_summary.csv", index=False)
@@ -834,6 +906,20 @@ def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_o
  <p class="map-note">Circles with numbers group nearby hotspots; zoom in (Ctrl + scroll, pinch, or the + button)
  to see each one. Click a dot for details. Change the background or hide layers with the layers button in the
  top-right corner of the map. Times are shown in {WIB_LABEL} for all of Indonesia.</p>
+</section>
+
+<section id="pt-sec" hidden>
+ <h2 id="pt-title">Hotspots in this province</h2>
+ <div class="pt-tools"><button class="btn" id="pt-csv" type="button">Download CSV</button><span class="muted" id="pt-count"></span></div>
+ <div class="table-wrap"><table id="pt"><thead><tr>
+  <th><button data-k="lat">Latitude</button></th><th><button data-k="lon">Longitude</button></th>
+  <th><button data-k="t">Date/time (WIB)</button></th><th><button data-k="reg">Regency</button></th>
+  <th><button data-k="conf">Confidence</button></th><th><button data-k="frp">Intensity (MW)</button></th>
+  <th>Context</th><th>Google Maps</th></tr></thead><tbody></tbody></table></div>
+ <p class="note"><span class="badge">Day</span> / <span class="badge">Night</span>: whether the satellite passed over in
+ daytime or at night (from the FIRMS data). <span class="badge rep">Repeat detection</span>: the same spot (about 1 km)
+ was also detected on at least one other day in this period. Repeated detections often indicate persistent fires,
+ typical of peat fires. Click a column heading to sort.</p>
 </section>
 
 <section class="lead">
