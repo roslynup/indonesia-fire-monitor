@@ -15,7 +15,13 @@ Land and peat fires return to Indonesia almost every dry season, in different pr
 3. **Cleans:** standardises confidence labels (low / nominal / high), parses detection times (shown in WIB, UTC+7), and removes duplicates.
 4. **Stores:** appends each run to `data/history.csv`, keeping the last 60 days. Once the history covers the previous 5 days, the page shows the change against that period.
 5. **Publishes:** writes a single static page to `docs/` for GitHub Pages. It has no build step: the data is embedded as JSON, and the map is drawn with Leaflet 1.9.4. At national and island level, nearby hotspots are grouped into numbered clusters (Leaflet.markercluster 1.5.3). A selected province shows each hotspot as a small dot. Plain scrolling keeps scrolling the page; Ctrl + scroll (or pinch) zooms the map. An **Island → Province** selector zooms the map and swaps the headline, key numbers, explanation and table for that area. The table ranks provinces, or for a single province lists its busiest ~11 km areas, with Google Maps links. Each selection has a shareable URL (for example `#ID-RI` for Riau).
-6. **Automates:** a GitHub Actions workflow runs every day at 08:00 WIB and commits the new report.
+6. **Adds context for a selected province** (labelled "Context", region level only, with no claims about who or what started a fire):
+   - **Hotspot table** below the map: latitude/longitude (5 decimals), date/time (WIB), regency, confidence, fire intensity (MW), context badges and a Google Maps link. Columns are sortable, and a **Download CSV** button builds that province's file in the browser.
+   - **Day / Night badge** from the FIRMS `daynight` field.
+   - **Repeat detection badge** when the same ~1 km spot (coordinates rounded to 0.01°) was detected on 2 or more different days in the 5-day window. Repeated detections often indicate persistent fires, typical of peat fires.
+   - **Regency / city** (kabupaten/kota) for every hotspot, from geoBoundaries ADM2 (used in Python only; no ADM2 geometry is sent to the page), plus a top-5 regencies table.
+   - **Weather context** near the province centre, from one Open-Meteo request per run: days since the last day with **5 mm or more** of rain (the page's definition of "significant rain", looking back 30 days) and the current wind speed and direction. If Open-Meteo fails, the page builds without it. Offline test runs skip it unless you add `--weather on`.
+7. **Automates:** a GitHub Actions workflow runs every day at 08:00 WIB and commits the new report.
 
 ```
 NASA FIRMS API ──► monitor.py ──► assign province (geoBoundaries) ──► clean ──► history.csv
@@ -27,7 +33,7 @@ NASA FIRMS API ──► monitor.py ──► assign province (geoBoundaries) �
 
 ## Tech
 
-Python (pandas, numpy, requests) · Leaflet · GitHub Actions (scheduled CI) · GitHub Pages · NASA FIRMS API
+Python (pandas, numpy, requests) · Leaflet + Leaflet.markercluster · Open-Meteo API · GitHub Actions (scheduled CI) · GitHub Pages · NASA FIRMS API
 
 ## Setup
 
@@ -55,24 +61,32 @@ FIRMS also has a country endpoint (`/api/country/csv/{MAP_KEY}/{SOURCE}/IDN/{DAY
 
 ## Limitations
 
+- Province boundaries use the **34 provinces** in geoBoundaries ADM1 (boundary year 2017, before the 2022 Papua split).
+
 - A hotspot is a thermal anomaly seen from orbit, not a confirmed land fire. It can also be an industrial gas flare, and thick cloud or smoke can hide real fires. **Field verification is required.**
 - Province boundaries are geoBoundaries IDN ADM1, boundary year **2017**, simplified to about 200 m. A hotspot right on a border may be assigned to the wrong side. Hotspots offshore, or on islets lost in the simplification, are not counted.
 - The boundaries predate the **2022 Papua split**: Central Papua, Highland Papua and South Papua are counted under "Papua", and Southwest Papua (2022) under "West Papua".
 - All times are shown in WIB (UTC+7), including for central (WITA) and eastern (WIT) Indonesia.
 - Hotspot counts depend on the season and on cloud cover, and the dry season differs between regions. Rainy months typically show few detections.
 - ~11 km areas are for prioritising only, not for precise location.
+- Regency names come from a different, 2020 dataset (BPS/WFP/OCHA). Near borders, the regency and the province can disagree, and regencies created after 2020 are not listed separately.
+- Weather is modelled data (Open-Meteo) for one point near each province's centre. Large provinces can have very different rain and wind elsewhere.
+- "Repeat detection" uses a simple ~1 km rounding, so two nearby fires can count as one spot, and a spot on a grid edge can be missed.
 
 ## Roadmap
 
+- [ ] Land context per hotspot: peatland yes/no and land cover type (ESA WorldCover, CC BY 4.0). Skipped for now because WorldCover is a 10 m global raster and sampling it country-wide was too heavy for this version.
 - [ ] Updated boundaries including the 2022 Papua provinces
 - [ ] District (kabupaten) breakdown using ADM2 boundaries
-- [ ] Overlay peatland and plantation concession maps
+- [ ] Overlay peatland maps
 - [ ] Per-province trend charts from the running history
 
 ## Data & attribution
 
 - Hotspot data: NASA FIRMS / LANCE (VIIRS). We acknowledge the use of data and imagery from LANCE FIRMS operated by NASA's Earth Science Data and Information System (ESDIS) with funding provided by NASA Headquarters.
 - Province boundaries (`geo/idn_provinces.geojson`): [geoBoundaries](https://www.geoboundaries.org/) gbOpen IDN ADM1 (boundaryID IDN-ADM1-65028918, 34 provinces), derived from © OpenStreetMap contributors (via Wambacher) and licensed under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Trimmed with `tools/prepare_boundaries.py` (rounded coordinates, Douglas-Peucker simplification). Citation: Runfola, D. et al. (2020) geoBoundaries: A global database of political administrative boundaries. *PLoS ONE* 15(4): e0231866.
+- Regencies and cities (`geo/idn_regencies.geojson`): [geoBoundaries](https://www.geoboundaries.org/) gbOpen IDN ADM2 (boundaryID IDN-ADM2-22746128, 519 units, boundary year 2020), source BPS (Statistics Indonesia), World Food Programme and OCHA ROAP, licensed [CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/). Trimmed with `tools/prepare_boundaries.py --adm2`. Citation as above (Runfola et al. 2020).
+- Weather: [Weather data by Open-Meteo.com](https://open-meteo.com/), CC BY 4.0 (free API for non-commercial use).
 - Map: [Leaflet](https://leafletjs.com); imagery by Esri (World Imagery); © OpenStreetMap contributors; NASA EOSDIS GIBS (VIIRS true colour).
 - Background reading linked from the page: Global Forest Watch, WHO, FAO, NASA Earthdata.
 

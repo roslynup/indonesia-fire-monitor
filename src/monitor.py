@@ -34,6 +34,9 @@ REPO_URL = "https://github.com/roslynup/indonesia-fire-monitor"
 # Province outlines: geoBoundaries gbOpen IDN ADM1 (OpenStreetMap-derived, ODbL 1.0, boundary year 2017),
 # trimmed by tools/prepare_boundaries.py.
 PROVINCES_GEOJSON = ROOT / "geo" / "idn_provinces.geojson"
+# Regencies/cities (kabupaten/kota): geoBoundaries gbOpen IDN ADM2 (BPS, WFP, OCHA ROAP; 2020; CC BY 3.0 IGO).
+# Used only here in Python to name each hotspot's regency; the geometry is never sent to the page.
+REGENCIES_GEOJSON = ROOT / "geo" / "idn_regencies.geojson"
 GEOBOUNDARIES_URL = "https://www.geoboundaries.org/"
 
 # FIRMS download. The FIRMS country endpoint is listed as "currently not available" on the API page,
@@ -109,6 +112,72 @@ def fetch_firms(map_key: str, days: int) -> pd.DataFrame:
         frames.append(df)
         print(f"[ok] {source}: {len(df)} rows")
     return pd.concat(frames, ignore_index=True)
+
+
+# ---------------------------------------------------------------- weather
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+RAIN_MM = 5.0        # "significant rain" = at least this much in one day
+RAIN_LOOKBACK = 30   # days of daily rainfall requested
+COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+
+
+def province_centre(feature: dict) -> tuple[float, float]:
+    """Mean of the vertices of the province's largest polygon (lat, lon): a simple 'near the centre' point."""
+    rings = max((p[0] for p in _polygons(feature)), key=len)
+    return float(rings[:, 1].mean()), float(rings[:, 0].mean())
+
+
+def fetch_weather(provinces: dict) -> dict:
+    """Days since significant rain and current wind near each province centre, from Open-Meteo (one request).
+
+    Never raises: on any problem it prints a warning and returns {}, so the page builds without weather.
+    """
+    isos = [ft["properties"]["iso"] for ft in provinces["features"]]
+    centres = [province_centre(ft) for ft in provinces["features"]]
+    params = {"latitude": ",".join(f"{c[0]:.3f}" for c in centres),
+              "longitude": ",".join(f"{c[1]:.3f}" for c in centres),
+              "daily": "precipitation_sum", "current": "wind_speed_10m,wind_direction_10m",
+              "past_days": RAIN_LOOKBACK, "forecast_days": 1, "timezone": "Asia/Jakarta"}
+    try:
+        resp = requests.get(OPEN_METEO_URL, params=params, timeout=30)
+        resp.raise_for_status()
+        data = resp.json()
+        data = data if isinstance(data, list) else [data]
+        out = {}
+        for iso, d in zip(isos, data):
+            days, rain = d["daily"]["time"], d["daily"]["precipitation_sum"]
+            today = date.fromisoformat(days[-1])
+            wet = [date.fromisoformat(t) for t, r in zip(days, rain) if r is not None and r >= RAIN_MM]
+            cur = d.get("current", {})
+            out[iso] = {"last_rain": wet[-1].isoformat() if wet else None,
+                        "days_since_rain": (today - wet[-1]).days if wet else None,
+                        "wind_kmh": cur.get("wind_speed_10m"), "wind_dir": cur.get("wind_direction_10m"),
+                        "time": cur.get("time", "")}
+        print(f"[ok] Open-Meteo weather for {len(out)} provinces")
+        return out
+    except Exception as exc:  # weather is optional context; never break the daily report
+        print(f"[warn] Weather skipped (Open-Meteo): {type(exc).__name__}")
+        return {}
+
+
+def weather_html(w: dict | None) -> str:
+    if not w:
+        return ""
+    if w["days_since_rain"] is None:
+        rain = f"no day with {RAIN_MM:g} mm or more of rain in the past {RAIN_LOOKBACK} days"
+    else:
+        n = w["days_since_rain"]
+        when = "today" if n == 0 else "yesterday" if n == 1 else f"{n} days ago"
+        rain = f"last day with {RAIN_MM:g} mm or more of rain: <b>{when}</b> ({date.fromisoformat(w['last_rain']):%d %b})"
+    wind = ""
+    if w["wind_kmh"] is not None and w["wind_dir"] is not None:
+        frm = COMPASS[round(w["wind_dir"] / 45) % 8]
+        wind = f" · Wind now: <b>{w['wind_kmh']:.0f} km/h from the {frm}</b>"
+    t = w["time"].replace("T", " ")
+    return (f'<div class="wx"><span class="wx-h">Weather context, near the province centre</span>'
+            f'<span>Rain: {rain}{wind}</span>'
+            f'<span class="muted">Open-Meteo model data{(", " + t + " WIB") if t else ""}. '
+            f'“Significant rain” here means {RAIN_MM:g} mm or more in one day.</span></div>')
 
 
 # ---------------------------------------------------------------- clean
@@ -203,6 +272,38 @@ def assign_provinces(df: pd.DataFrame, provinces: dict) -> pd.DataFrame:
     out["province"] = out["iso"].map(names)
     out["island"] = out["iso"].map(ISLAND_OF)
     return out.reset_index(drop=True)
+
+
+def assign_regencies(df: pd.DataFrame) -> pd.DataFrame:
+    """Add the regency/city name of each hotspot ("" if none matches, e.g. right on the coast)."""
+    out = df.assign(regency="")
+    if df.empty or not REGENCIES_GEOJSON.exists():
+        return out
+    regs = json.loads(REGENCIES_GEOJSON.read_text(encoding="utf-8"))
+    lon, lat = df["longitude"].to_numpy(float), df["latitude"].to_numpy(float)
+    name = np.full(len(df), "", dtype=object)
+    for ft in regs["features"]:
+        w, s, e, n = feature_bbox(ft)
+        cand = np.flatnonzero((lon >= w) & (lon <= e) & (lat >= s) & (lat <= n) & (name == ""))
+        if len(cand):
+            name[cand[inside_feature(lon[cand], lat[cand], ft)]] = ft["properties"]["name"]
+    out["regency"] = name
+    return out
+
+
+def regencies_html(sub: pd.DataFrame) -> str:
+    """Top regencies/cities by hotspot count within one province."""
+    if sub.empty or "regency" not in sub:
+        return ""
+    counts = sub["regency"].replace("", np.nan).dropna().value_counts().head(5)
+    if counts.empty:
+        return ""
+    rows = "".join(f"<tr><td class='n'>{i}</td><td>{esc(n)}</td><td class='n'>{c:,}</td>"
+                   f"<td class='n'>{round(c / len(sub) * 100)}%</td></tr>"
+                   for i, (n, c) in enumerate(counts.items(), start=1))
+    return ("<h3 class='sub-h'>Top regencies and cities</h3><div class='table-wrap'><table><thead><tr><th>#</th>"
+            "<th>Regency / city</th><th>Hotspots</th><th>Share</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table></div><h3 class='sub-h'>Busiest ~11 km areas</h3>")
 
 
 def simplify(ring: np.ndarray, tol: float) -> np.ndarray:
@@ -504,7 +605,7 @@ def cells_html(cells: pd.DataFrame) -> str:
 
 # ---------------------------------------------------------------- regions
 def build_regions(cur: pd.DataFrame, prev_df: pd.DataFrame | None, provinces: dict,
-                  start: date, days: int) -> dict:
+                  start: date, days: int, weather: dict | None = None) -> dict:
     """Pre-render headline, numbers, explanation and table for every selectable region."""
     feats = {ft["properties"]["iso"]: ft for ft in provinces["features"]}
     bboxes = {iso: feature_bbox(ft) for iso, ft in feats.items()}
@@ -533,7 +634,7 @@ def build_regions(cur: pd.DataFrame, prev_df: pd.DataFrame | None, provinces: di
                         f'<div class="delta">{"The 10 busiest are" if len(cells) > 10 else "All are"} listed below.</div>'
                         if len(cells) else "")
             table_title = f"Where to look first in {esc(name)}"
-            table = cells_html(cells.head(10))
+            table = regencies_html(sub) + cells_html(cells.head(10))
             note = ("The 10 areas with the most hotspots in this province (ties broken by high-confidence detections). "
                     "Each area is about 11 km across and the coordinates are its centre.")
         else:
@@ -555,6 +656,7 @@ def build_regions(cur: pd.DataFrame, prev_df: pd.DataFrame | None, provinces: di
                      + confidence_card(s) + third),
             "meaning": "".join(f"<p>{t}</p>" for t in meaning(scope, name, s, groups, prev, counts, days)),
             "table_title": table_title, "table": table, "note": note,
+            "weather": weather_html((weather or {}).get(key)) if scope == "province" else "",
         }
 
     all_isos = list(feats)
@@ -613,6 +715,9 @@ h2{font-size:clamp(22px,2.6vw,28px);font-weight:800;letter-spacing:-.01em;margin
 .bline{width:22px;border-top:2px solid #e8ecf3;opacity:.6}
 .bsel{width:22px;border-top:3px solid #ffffff}
 .map-box{position:relative}
+.wx{display:flex;flex-direction:column;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:16px;
+ padding:16px 24px;margin:-32px 0 48px;font-size:15px}
+.wx-h{font-size:14px;color:var(--muted)}.wx .muted{font-size:13px}
 .pt-tools{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:0 0 12px}
 button.btn{font:inherit;font-size:13px;font-weight:600;color:var(--text);background:none;cursor:pointer}
 #pt th button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-transform:inherit;letter-spacing:inherit}
@@ -639,6 +744,7 @@ td{padding:12px 16px;border-bottom:1px solid var(--line)}
 tr:last-child td{border-bottom:0}
 td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
 td .sub{font-size:12px;color:var(--muted)}
+.sub-h{font-size:17px;margin:22px 0 10px}.sub-h:first-child{margin-top:0}
 button.link{font:inherit;color:var(--text);background:none;border:0;padding:0;text-decoration:underline;
  text-underline-offset:3px;cursor:pointer;text-align:left}
 .btn{display:inline-block;padding:6px 14px;border:1px solid #33425e;border-radius:999px;text-decoration:none;
@@ -781,6 +887,7 @@ function show(key, fly) {
   const r = D.regions[key] || D.regions.ALL;
   $('headline').innerHTML = r.headline;
   $('kpis').innerHTML = r.kpis;
+  $('weather').innerHTML = r.weather || '';
   $('meaning').innerHTML = r.meaning;
   $('table-title').innerHTML = r.table_title;
   $('table').innerHTML = r.table;
@@ -815,7 +922,8 @@ show(start, false);
 """
 
 
-def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_of: date, days: int) -> None:
+def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_of: date, days: int,
+                 weather: dict | None = None) -> None:
     start = as_of - timedelta(days=days - 1)
     if not cur.empty:
         d = wib_dates(cur)
@@ -829,7 +937,7 @@ def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_o
         if hd.min() <= prev_start:
             prev_df = history[(hd >= prev_start) & (hd <= prev_end)]
 
-    regions = build_regions(cur, prev_df, provinces, start, days)
+    regions = build_regions(cur, prev_df, provinces, start, days, weather)
     prov_list = sorted(({"iso": ft["properties"]["iso"], "name": ft["properties"]["name"],
                          "island": ft["properties"]["island"]} for ft in provinces["features"]),
                        key=lambda p: (ISLANDS.index(p["island"]), p["name"]))
@@ -892,6 +1000,7 @@ def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_o
 </header>
 
 <div class="kpis" id="kpis">{r0["kpis"]}</div>
+<div id="weather"></div>
 
 <section aria-label="Map">
  <div class="legend">
@@ -974,7 +1083,10 @@ def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_o
   by NASA's Earth Science Data and Information System (ESDIS) with funding provided by NASA Headquarters.</p>
   <p>Province boundaries: <a href="{GEOBOUNDARIES_URL}" target="_blank" rel="noopener">geoBoundaries</a>
   (Runfola et al. 2020, <i>PLoS ONE</i> 15(4): e0231866), Indonesia ADM1, from © OpenStreetMap contributors,
-  ODbL 1.0.</p>
+  ODbL 1.0. Regencies and cities: geoBoundaries Indonesia ADM2, from BPS (Statistics Indonesia), WFP and OCHA ROAP,
+  CC BY 3.0 IGO.</p>
+  <p><a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>
+  (CC BY 4.0), model data near each province centre.</p>
   <p>Map: <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>; imagery by Esri;
   © OpenStreetMap contributors; NASA EOSDIS GIBS.</p>
   <p><a href="{REPO_URL}" target="_blank" rel="noopener">Source code on GitHub ↗</a></p>
@@ -995,6 +1107,8 @@ def main() -> None:
     p.add_argument("--days", type=int, default=int(os.getenv("DAYS", "5")),
                    help="Number of days to look back (1-5, the FIRMS area API limit)")
     p.add_argument("--input", help="Local CSV for an offline test run")
+    p.add_argument("--weather", choices=["auto", "on", "off"], default="auto",
+                   help="Fetch Open-Meteo weather context (auto: on for live runs, off with --input)")
     args = p.parse_args()
     days = max(1, min(args.days, MAX_DAYS))
 
@@ -1008,12 +1122,14 @@ def main() -> None:
 
     provinces = load_provinces()
     cleaned = clean(raw)
-    latest = assign_provinces(cleaned, provinces)
+    latest = assign_regencies(assign_provinces(cleaned, provinces))
     print(f"Inside Indonesian provinces: {len(latest)} of {len(cleaned)} hotspots in the download box")
     # Live runs end the period today (WIB); offline test files end at their last detection.
     as_of = wib_dates(latest).max() if args.input and not latest.empty else datetime.now(WIB).date()
     history = update_history(latest, as_of)
-    write_report(latest, history, provinces, as_of, days)
+    use_weather = args.weather == "on" or (args.weather == "auto" and not args.input)
+    weather = fetch_weather(provinces) if use_weather else {}
+    write_report(latest, history, provinces, as_of, days, weather)
     print(f"Done: {len(latest)} hotspots")
 
 
