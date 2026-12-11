@@ -30,6 +30,13 @@ DOCS_DIR = ROOT / "docs"
 HISTORY_CSV = DATA_DIR / "history.csv"
 HISTORY_KEEP_DAYS = 60  # keeps the committed history file small; enough for period comparisons
 REPO_URL = "https://github.com/roslynup/indonesia-fire-monitor"
+# Link previews (Open Graph / Twitter cards). docs/og-image.jpg is a committed 1200x630 image served by Pages.
+SITE_URL = "https://roslynup.github.io/indonesia-fire-monitor/"
+OG_IMAGE = "og-image.jpg"
+OG_TITLE = "Indonesia Fire Monitor"
+OG_DESCRIPTION = ("Daily NASA satellite fire hotspots for every Indonesian province: map, rankings "
+                  "and local context, updated at 08:00 WIB.")
+OG_IMAGE_ALT = "Indonesia Fire Monitor: map of fire hotspot clusters across Indonesia on satellite imagery"
 
 # Province outlines: geoBoundaries gbOpen IDN ADM1 (OpenStreetMap-derived, ODbL 1.0, boundary year 2017),
 # trimmed by tools/prepare_boundaries.py.
@@ -961,6 +968,8 @@ def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_o
 
     DOCS_DIR.mkdir(exist_ok=True)
     (DOCS_DIR / ".nojekyll").write_text("", encoding="utf-8")
+    if not (DOCS_DIR / OG_IMAGE).exists():
+        print(f"[warn] docs/{OG_IMAGE} is missing, so link previews will have no image")
     cols = ["latitude", "longitude", "detected_at", "detected_wib", "confidence_label", "frp", "daynight",
             "repeat_detection", "source", "regency", "province", "iso", "island"]
     cur.reindex(columns=cols).to_csv(DOCS_DIR / "hotspots_latest.csv", index=False)
@@ -982,6 +991,24 @@ def write_report(cur: pd.DataFrame, history: pd.DataFrame, provinces: dict, as_o
 <meta name="color-scheme" content="dark">
 <meta name="description" content="{esc(plain)}. Daily satellite fire-hotspot report for Indonesia, by province.">
 <title>Indonesia Fire Monitor</title>
+<link rel="canonical" href="{SITE_URL}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{OG_TITLE}">
+<meta property="og:title" content="{OG_TITLE}">
+<meta property="og:description" content="{esc(OG_DESCRIPTION)}">
+<meta property="og:url" content="{SITE_URL}">
+<meta property="og:image" content="{SITE_URL}{OG_IMAGE}">
+<meta property="og:image:secure_url" content="{SITE_URL}{OG_IMAGE}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{esc(OG_IMAGE_ALT)}">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{OG_TITLE}">
+<meta name="twitter:description" content="{esc(OG_DESCRIPTION)}">
+<meta name="twitter:image" content="{SITE_URL}{OG_IMAGE}">
+<meta name="twitter:image:alt" content="{esc(OG_IMAGE_ALT)}">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
