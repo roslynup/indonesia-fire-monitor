@@ -1,29 +1,28 @@
 province,iso,island,hotspots,high,nominal,low,max_frp,busiest_lat,busiest_lon
-East Kalimantan,ID-KI,Kalimantan,256,1,251,4,110.6,0.15,116.75
-Central Sulawesi,ID-ST,Sulawesi,128,2,122,4,99.8,-2.85,122.15
-North Maluku,ID-MU,Maluku,96,0,96,0,11.6,-1.45,127.45
-West Kalimantan,ID-KB,Kalimantan,69,0,68,1,37.1,1.95,109.45
-South Sulawesi,ID-SN,Sulawesi,56,2,54,0,75.9,-2.55,121.35
-Southeast Sulawesi,ID-SG,Sulawesi,41,0,40,1,13.8,-3.85,122.35
-Papua,ID-PA,Papua,30,0,27,3,15.2,-8.35,140.35
-North Sulawesi,ID-SA,Sulawesi,21,0,21,0,12.9,2.75,125.45
-South Kalimantan,ID-KS,Kalimantan,20,0,20,0,11.2,-2.95,115.25
-East Java,ID-JI,Java,18,0,18,0,16.2,-8.15,112.95
-Central Java,ID-JT,Java,16,1,15,0,13.6,-7.55,110.45
-East Nusa Tenggara,ID-NT,Bali & Nusa Tenggara,14,0,14,0,6.6,-8.25,123.55
-South Sumatra,ID-SS,Sumatra,12,1,11,0,44.2,-2.35,102.95
-Central Kalimantan,ID-KT,Kalimantan,11,0,11,0,23.4,-2.35,111.45
-North Kalimantan,ID-KU,Kalimantan,11,0,11,0,18.3,4.05,117.35
-West Sulawesi,ID-SR,Sulawesi,11,0,11,0,14.6,-1.95,119.35
-West Java,ID-JB,Java,11,0,11,0,5.3,-6.55,108.05
-Maluku,ID-MA,Maluku,9,0,7,2,8.5,-3.65,126.15
-Jambi,ID-JA,Sumatra,9,0,9,0,6.4,-1.65,103.05
-West Papua,ID-PB,Papua,6,0,5,1,18.2,-2.15,132.55
+East Kalimantan,ID-KI,Kalimantan,303,1,298,4,110.6,0.15,116.75
+Central Sulawesi,ID-ST,Sulawesi,159,2,153,4,99.8,-2.85,122.15
+North Maluku,ID-MU,Maluku,87,0,87,0,20.3,1.45,127.65
+South Sulawesi,ID-SN,Sulawesi,71,2,69,0,75.9,-2.55,121.35
+West Kalimantan,ID-KB,Kalimantan,50,0,50,0,27.3,1.95,109.45
+Southeast Sulawesi,ID-SG,Sulawesi,50,0,49,1,13.8,-3.85,122.45
+North Kalimantan,ID-KU,Kalimantan,21,0,21,0,56.9,4.05,117.35
+North Sulawesi,ID-SA,Sulawesi,20,0,20,0,11.9,2.75,125.45
+Papua,ID-PA,Papua,20,0,20,0,10.7,-8.35,140.35
+South Kalimantan,ID-KS,Kalimantan,19,0,19,0,11.2,-2.95,115.25
+East Nusa Tenggara,ID-NT,Bali & Nusa Tenggara,18,0,18,0,6.6,-8.25,123.55
+East Java,ID-JI,Java,17,0,17,0,16.2,-8.15,112.95
+Central Java,ID-JT,Java,15,0,15,0,10.1,-7.55,110.45
+West Java,ID-JB,Java,14,0,14,0,5.3,-6.35,107.55
+Maluku,ID-MA,Maluku,12,0,10,2,8.5,-3.05,130.15
+Central Kalimantan,ID-KT,Kalimantan,10,0,10,0,23.4,-2.35,111.45
+West Sulawesi,ID-SR,Sulawesi,9,0,9,0,14.6,-3.05,119.15
+South Sumatra,ID-SS,Sumatra,6,0,6,0,15.1,-3.75,103.75
 West Nusa Tenggara,ID-NB,Bali & Nusa Tenggara,6,0,2,4,12.8,-8.95,116.75
-Special Region of Yogyakarta,ID-YO,Java,4,1,3,0,10.1,-7.55,110.45
-Banten,ID-BT,Java,4,0,4,0,2.1,-6.05,105.95
-West Sumatra,ID-SB,Sumatra,2,0,2,0,5.7,-1.15,101.65
-Aceh,ID-AC,Sumatra,1,0,1,0,7.4,4.55,97.95
-Jakarta Special Capital Region,ID-JK,Java,1,0,1,0,3.8,-6.15,106.95
+Special Region of Yogyakarta,ID-YO,Java,3,1,2,0,10.1,-7.55,110.45
+Aceh,ID-AC,Sumatra,2,0,2,0,7.4,4.55,97.95
+Jambi,ID-JA,Sumatra,2,0,2,0,6.4,-1.15,102.75
+West Papua,ID-PB,Papua,2,0,2,0,2.8,-2.45,133.15
+Riau,ID-RI,Sumatra,2,0,2,0,1.9,1.15,100.25
+Banten,ID-BT,Java,2,0,2,0,1.2,-6.05,105.95
 Bengkulu,ID-BE,Sumatra,1,0,1,0,2.4,-4.25,102.95
 Gorontalo,ID-GO,Sulawesi,1,0,1,0,2.3,0.55,121.65
